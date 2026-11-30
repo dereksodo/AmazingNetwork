@@ -43,7 +43,7 @@
 | FR-MOD-2 | Done | `moderation::test_queue_is_ordered_by_severity`. Unscored reports come after high, because they might be urgent. |
 | FR-MOD-3 | Done | `moderation::test_hide_freezes_and_notifies`, `test_mute_blocks_every_write_and_can_be_lifted`, `test_action_needs_matching_fields`, `test_report_is_decided_once` |
 | FR-MOD-4 | Done | `moderation::test_hide_freezes_and_notifies` |
-| FR-MOD-5 | Done | `moderation::test_appeal_overturned_by_another_moderator`, `test_appeal_window`. Changed: any other moderator may take the appeal; it is not assigned to one person, so it cannot wait for someone absent. |
+| FR-MOD-5 | Done | `moderation::test_appeal_overturned_by_another_moderator`, `test_appeal_window`, `test_overturning_one_action_keeps_the_others`, `test_moderation_never_restores_deleted_content`. Changed: any other moderator may take the appeal; it is not assigned to one person, so it cannot wait for someone absent. |
 | FR-MOD-6 | Done | `moderation::test_audit_export`, `test_audit_log_is_insert_only` |
 | FR-MOD-7 | Done | `moderation::test_officer_hides_comment_in_own_community` |
 | FR-MOD-8 | Done | `moderation::test_dm_report_contains_only_selected_messages`, `content::test_direct_messages` |

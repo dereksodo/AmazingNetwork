@@ -113,6 +113,33 @@ def test_appeal_overturned_by_another_moderator(api):
     assert "Your appeal was decided: overturned. Agreed" in api.notes("aisha")
 
 
+def overturn(api, action):
+    appeal = api.post("aisha", "/appeals", {"action_id": action["id"], "statement": "No"}).json()
+    decision = {"outcome": "overturned", "reason": "Agreed"}
+    assert api.post("maya", f"/moderation/appeals/{appeal['id']}/decision", decision).status_code == 200
+
+
+def test_moderation_never_restores_deleted_content(api):
+    post = api.new_post("aisha")
+    report = api.report("omar", post["id"])
+    assert api.delete("aisha", f"/posts/{post['id']}").status_code == 204
+    action = api.act("sam", report).json()
+    assert code(api.get("aisha", f"/posts/{post['id']}")) == (404, "POST_NOT_FOUND")
+    overturn(api, action)
+    assert code(api.get("omar", f"/posts/{post['id']}")) == (404, "POST_NOT_FOUND")
+
+
+def test_overturning_one_action_keeps_the_others(api):
+    post = api.new_post("aisha")
+    first, second, third = (api.report(handle, post["id"]) for handle in ("omar", "lina", "yusuf"))
+    hide = api.act("sam", first).json()
+    assert api.act("maya", second, "remove").status_code == 201
+    assert api.act("sam", third, "hide").status_code == 201
+    assert code(api.get("aisha", f"/posts/{post['id']}")) == (404, "POST_NOT_FOUND")  # removed wins
+    overturn(api, hide)
+    assert code(api.get("omar", f"/posts/{post['id']}")) == (404, "POST_NOT_FOUND")
+
+
 def test_appeal_window(api, db):
     _, _, action = hidden_post(api)
     db.get(ModerationAction, action["id"]).created_at = now() - timedelta(days=8)

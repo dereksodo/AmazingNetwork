@@ -3,7 +3,7 @@
 from datetime import timedelta
 
 from fastapi import APIRouter, BackgroundTasks
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.ai.provider import Provider
@@ -14,7 +14,7 @@ from app.content.comments import emit_comment
 from app.content.posts import emit_post
 from app.db import emit, now
 from app.errors import ApiError, errors
-from app.models import AiSuggestion, Comment, ModerationAction, Post, Report, Sanction
+from app.models import AiSuggestion, Appeal, Comment, ModerationAction, Post, Report, Sanction
 from app.moderation.schemas import ActionInput, ActionOut, ReportOut, ReportReceipt, SuggestionOut
 from app.notifications.service import notify
 from app.realtime.hub import LiveEvent
@@ -66,19 +66,34 @@ def action_out(action: ModerationAction) -> ActionOut:
     )
 
 
-def set_target_status(db: Session, action: ModerationAction, status: str) -> None:
-    """Hide, remove or restore the post or comment of an action and tell open browsers."""
+def update_target_status(db: Session, action: ModerationAction) -> None:
+    """Give the post or comment of an action the status of the strongest action still in force.
+
+    Remove beats hide; an overturned action no longer counts. Content its author deleted stays
+    deleted. Open browsers are told.
+    """
+    target = db.get(Post if action.target_type == "post" else Comment, action.target_id)
+    if target.status == "deleted":
+        return
+    db.flush()
+    in_force = db.scalars(
+        select(ModerationAction.action)
+        .outerjoin(Appeal)
+        .where(
+            ModerationAction.target_type == action.target_type,
+            ModerationAction.target_id == action.target_id,
+            ModerationAction.action.in_(STATUS_FOR),
+            or_(Appeal.status.is_(None), Appeal.status != "overturned"),
+        )
+    ).all()
+    status = "removed" if "remove" in in_force else "hidden" if in_force else "visible"
+    target.removed_at = (target.removed_at or now()) if status == "removed" else None
+    target.status = status
+    db.flush()
     if action.target_type == "post":
-        post = db.get(Post, action.target_id)
-        post.status = status
-        post.removed_at = now() if status == "removed" else None
-        db.flush()
-        emit_post(db, post, "post.created" if status == "visible" else "post.removed")
+        emit_post(db, target, "post.created" if status == "visible" else "post.removed")
     else:
-        comment = db.get(Comment, action.target_id)
-        comment.status = status
-        comment.removed_at = now() if status == "removed" else None
-        emit_comment(db, comment, "comment.created" if status == "visible" else "comment.removed")
+        emit_comment(db, target, "comment.created" if status == "visible" else "comment.removed")
 
 
 @router.get("/queue", response_model=list[ReportOut], responses=errors("NOT_MODERATOR"))
@@ -167,7 +182,7 @@ def decide(report_id: int, body: ActionInput, moderator: Moderator, db: Db):
     if report.suggestion:
         report.suggestion.moderator_agreed = body.ai_agreed
     if body.action in STATUS_FOR:
-        set_target_status(db, action, STATUS_FOR[body.action])
+        update_target_status(db, action)
     if body.action == "mute":
         ends_at = now() + timedelta(hours=body.mute_hours)
         db.add(Sanction(user_id=report.target_user_id, action_id=action.id, ends_at=ends_at))

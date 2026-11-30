@@ -11,7 +11,7 @@ from app.auth.sessions import CurrentUser, Db, Moderator
 from app.db import emit, now
 from app.errors import ApiError, errors
 from app.models import Appeal, Comment, ModerationAction, Post, Report, Sanction
-from app.moderation.actions import STATUS_FOR, action_out, set_target_status
+from app.moderation.actions import STATUS_FOR, action_out, update_target_status
 from app.moderation.schemas import ActionOut, AppealDecision, AppealInput, AppealOut
 from app.notifications.service import notify
 from app.realtime.hub import LiveEvent
@@ -131,7 +131,7 @@ def decide_appeal(appeal_id: int, body: AppealDecision, moderator: Moderator, db
         raise ApiError("ALREADY_DECIDED")
     if body.outcome == "overturned":
         if action.action in STATUS_FOR:
-            set_target_status(db, action, "visible")
+            update_target_status(db, action)
         db.execute(update(Sanction).where(Sanction.action_id == action.id).values(ends_at=now()))
     notify(
         db,
